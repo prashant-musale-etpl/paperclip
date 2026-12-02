@@ -24,8 +24,15 @@ const staleDispatchReconciliationExemptions = {
   // This code requires its own executionWait receipt in pre-dispatch-execution-wait.ts.
   execution_reconciliation_required: false,
 } satisfies Record<QueuedRunStalenessErrorCode, boolean>;
-const staleDispatchErrorCodes = Object.entries(staleDispatchReconciliationExemptions)
-  .filter(([, exempt]) => exempt).map(([errorCode]) => errorCode);
+// The scheduled-retry gate cancels a queued disposition repair before dispatch
+// when a newer run or durable path supersedes it. Like the stale-queue codes,
+// it never reached a provider; the evidence checks below still apply.
+const scheduledRetryGateNeverStartedCodes = ["issue_disposition_repair_superseded"] as const;
+const staleDispatchErrorCodes: string[] = [
+  ...Object.entries(staleDispatchReconciliationExemptions)
+    .filter(([, exempt]) => exempt).map(([errorCode]) => errorCode),
+  ...scheduledRetryGateNeverStartedCodes,
+];
 
 /** A dispatch cancellation is not an interrupted provider attempt. Historical
  * rows need no new receipt, but every retained execution reference must agree. */
