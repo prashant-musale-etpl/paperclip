@@ -378,7 +378,7 @@ describe("IssueChatThread system notice routing", () => {
     }
   });
 
-  it("labels system notice source as Paperclip when no run agent can be resolved", () => {
+  it("labels system notice source as the product name when no run agent can be resolved", () => {
     const comment: IssueChatComment = {
       id: "comment-system-no-author",
       companyId: "company-1",
@@ -403,11 +403,11 @@ describe("IssueChatThread system notice routing", () => {
 
     const status = container.querySelector('[role="status"]');
     expect(status).not.toBeNull();
-    expect(status?.textContent).toContain("Paperclip");
+    expect(status?.textContent).toContain("Shipyard");
     expect(status?.textContent).not.toContain("You");
   });
 
-  it("falls back to Paperclip in the system notice header when run agent is unknown to agentMap", () => {
+  it("falls back to the product name in the system notice header when run agent is unknown to agentMap", () => {
     const comment: IssueChatComment = {
       id: "comment-system-unknown-agent",
       companyId: "company-1",
@@ -433,7 +433,7 @@ describe("IssueChatThread system notice routing", () => {
     const status = container.querySelector('[role="status"]');
     const sourceLink = status?.querySelector('a[href^="/agents/"]') as HTMLAnchorElement | null;
     expect(sourceLink?.getAttribute("href")).toBe("/agents/agent-unknown/runs/run-xyz");
-    expect(sourceLink?.textContent).toBe("Paperclip");
+    expect(sourceLink?.textContent).toBe("Shipyard");
   });
 
   it("routes agent-authored comments to the notice renderer when presentation requests system_notice", () => {

@@ -15,6 +15,7 @@ import { PaperclipLoading } from "@/components/AnimatedPaperclipIcon";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PaperclipLockup } from "../components/PaperclipLockup";
 import { QueryErrorState, useQueryView } from "../components/QueryView";
+import { PRODUCT_NAME } from "@/lib/branding";
 
 type AuthMode = "sign_in" | "sign_up";
 
@@ -131,7 +132,7 @@ export function AuthPage() {
           </div>
 
           <h1 className="text-xl font-semibold">
-            {mode === "sign_in" ? "Sign in to Paperclip" : "Create your Paperclip account"}
+            {mode === "sign_in" ? `Sign in to ${PRODUCT_NAME}` : `Create your ${PRODUCT_NAME} account`}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {mode === "sign_in"

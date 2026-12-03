@@ -158,7 +158,7 @@ describe("IssueRecoveryActionCard", () => {
     })} />);
     expect(node.querySelector("section")?.getAttribute("data-recovery-state")).toBe("in_progress");
     expect(node.textContent).toContain("Paperclip is recovering the existing run");
-    expect(node.querySelector('[data-testid="recovery-recovery-owner"]')?.textContent).toContain("Paperclip");
+    expect(node.querySelector('[data-testid="recovery-recovery-owner"]')?.textContent).toContain("Shipyard");
     expect(node.textContent).not.toContain("Automatic retries are finished");
   });
 
