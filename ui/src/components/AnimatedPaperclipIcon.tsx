@@ -9,9 +9,13 @@ export function AnimatedPaperclipIcon({ className, ...props }: SVGProps<SVGSVGEl
       aria-hidden="true"
       {...props}
     >
+      {/* Shipyard anchor mark (lucide "anchor", ISC). pathLength matches the
+          dash lengths in the paperclip-thinking-draw keyframes, so the same
+          draw animation and reduced-motion rules apply to any mark. */}
       <path
         className="paperclip-thinking-icon-path"
-        d="M16 6 l-8.414 8.586 a2.000 2.000 0 0 0 2.828 2.828 l8.414 -8.586 a4.000 4.000 0 1 0 -5.657 -5.657 l-8.379 8.551 a6.000 6.000 0 1 0 8.485 8.485 l8.379 -8.551"
+        d="M12 2a3 3 0 1 0 0 6a3 3 0 1 0 0 -6 M12 8V22 M5 12H2a10 10 0 0 0 20 0h-3"
+        pathLength={85.717}
         fill="none"
         stroke="currentColor"
         strokeWidth="2"
@@ -22,7 +26,7 @@ export function AnimatedPaperclipIcon({ className, ...props }: SVGProps<SVGSVGEl
   );
 }
 
-/** Full-page loading state: a large, centered, gray animated paperclip. */
+/** Full-page loading state: a large, centered, gray animated product mark. */
 export function PaperclipLoading({ className }: { className?: string }) {
   return (
     <div
