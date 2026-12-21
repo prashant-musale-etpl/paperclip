@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useCompany } from "@/context/CompanyContext";
 import { useToast } from "@/context/ToastContext";
@@ -35,6 +36,15 @@ import { useHiddenSettings } from "@/hooks/useHiddenSettings";
 import { useCloudInstance } from "@/hooks/useCloudInstance";
 import { InvitesSection } from "@/components/access/InvitesSection";
 import { describeError } from "@/api/errors";
+import {
+  applyMemberAssignmentAccess,
+  isAssignmentProtectedAgent,
+  readMemberAssignmentAccess,
+  sameMemberAssignmentAccess,
+  type GrantInput,
+  type MemberAssignmentAccess,
+  type MemberAssignmentMode,
+} from "@/lib/member-task-assignment";
 
 const reassignmentIssueStatuses = "backlog,todo,in_progress,in_review,blocked,failed,timed_out";
 type EditableMemberStatus = "pending" | "active" | "suspended";
@@ -85,6 +95,7 @@ export function CompanyAccess() {
   const [reassignmentTarget, setReassignmentTarget] = useState<string>("__unassigned");
   const [draftRole, setDraftRole] = useState<CompanyMember["membershipRole"]>(null);
   const [draftStatus, setDraftStatus] = useState<EditableMemberStatus>("active");
+  const [draftAssignment, setDraftAssignment] = useState<MemberAssignmentAccess>({ mode: "none", agentIds: [] });
 
   useEffect(() => {
     setBreadcrumbs([
@@ -121,7 +132,20 @@ export function CompanyAccess() {
   };
 
   const updateMemberMutation = useMutation({
-    mutationFn: async (input: { memberId: string; membershipRole: CompanyMember["membershipRole"]; status: EditableMemberStatus }) => {
+    mutationFn: async (input: {
+      memberId: string;
+      membershipRole: CompanyMember["membershipRole"];
+      status: EditableMemberStatus;
+      /** Full replacement grant list; sent only when task assignment changed. */
+      grants?: GrantInput[];
+    }) => {
+      if (input.grants) {
+        return accessApi.updateMemberAccess(selectedCompanyId!, input.memberId, {
+          membershipRole: input.membershipRole,
+          status: input.status,
+          grants: input.grants,
+        });
+      }
       return accessApi.updateMember(selectedCompanyId!, input.memberId, {
         membershipRole: input.membershipRole,
         status: input.status,
@@ -240,6 +264,7 @@ export function CompanyAccess() {
     if (!editingMember) return;
     setDraftRole(editingMember.membershipRole);
     setDraftStatus(isEditableMemberStatus(editingMember.status) ? editingMember.status : "suspended");
+    setDraftAssignment(readMemberAssignmentAccess(editingMember.grants ?? []));
   }, [editingMember]);
 
   useEffect(() => {
@@ -284,6 +309,11 @@ export function CompanyAccess() {
   );
   const activeReassignmentAgents = (agentsQuery.data ?? []).filter(isAssignableAgent);
   const assignedIssues = assignedIssuesQuery.data ?? [];
+  const assignmentAgents = [...activeReassignmentAgents].sort((left, right) =>
+    Number(isAssignmentProtectedAgent(right)) - Number(isAssignmentProtectedAgent(left))
+    || left.name.localeCompare(right.name));
+  const savedAssignment = editingMember ? readMemberAssignmentAccess(editingMember.grants ?? []) : null;
+  const assignmentChanged = Boolean(savedAssignment && !sameMemberAssignmentAccess(savedAssignment, draftAssignment));
 
   return (
     <div className="max-w-6xl space-y-8">
@@ -483,6 +513,11 @@ export function CompanyAccess() {
                   </select>
                 </label>
               </div>
+              <MemberAssignmentEditor
+                agents={assignmentAgents}
+                value={draftAssignment}
+                onChange={setDraftAssignment}
+              />
             </div>
           )}
           <DialogFooter>
@@ -496,6 +531,9 @@ export function CompanyAccess() {
                   memberId: editingMember.id,
                   membershipRole: draftRole,
                   status: draftStatus,
+                  ...(assignmentChanged
+                    ? { grants: applyMemberAssignmentAccess(editingMember.grants ?? [], draftAssignment) }
+                    : {}),
                 });
               }}
               disabled={updateMemberMutation.isPending}
@@ -678,6 +716,90 @@ function memberInitials(member: CompanyMember) {
 
 function isAssignableAgent(agent: Agent) {
   return agent.status !== "terminated" && agent.status !== "pending_approval";
+}
+
+const ASSIGNMENT_MODE_LABELS: Record<Exclude<MemberAssignmentMode, "custom">, string> = {
+  all: "All protected agents",
+  selected: "Only selected agents",
+  none: "No protected agents",
+};
+
+function MemberAssignmentEditor({
+  agents,
+  value,
+  onChange,
+}: {
+  agents: Agent[];
+  value: MemberAssignmentAccess;
+  onChange: (next: MemberAssignmentAccess) => void;
+}) {
+  const selected = new Set(value.agentIds);
+  const toggleAgent = (agentId: string, checked: boolean) => {
+    const next = new Set(selected);
+    if (checked) next.add(agentId);
+    else next.delete(agentId);
+    onChange({ mode: "selected", agentIds: [...next] });
+  };
+  return (
+    <div className="space-y-3 border-t border-border pt-4">
+      <div className="space-y-1">
+        <div className="text-sm font-medium">Assign work to protected agents</div>
+        <p className="text-sm text-muted-foreground">
+          Members other than viewers can assign work to any agent that is not protected. A protected agent only
+          takes work from members allowed here. Turn on protection in the agent’s Permissions tab.
+        </p>
+      </div>
+      <label className="block space-y-2 text-sm">
+        <span className="sr-only">Protected agent access</span>
+        <select
+          aria-label="Protected agent access"
+          className="w-full rounded-md border border-border bg-background px-3 py-2"
+          value={value.mode}
+          onChange={(event) => {
+            const mode = event.target.value as MemberAssignmentMode;
+            onChange({ mode, agentIds: mode === "selected" ? value.agentIds : [] });
+          }}
+        >
+          {value.mode === "custom" ? (
+            <option value="custom">Custom scope (kept as set through the API)</option>
+          ) : null}
+          {(Object.keys(ASSIGNMENT_MODE_LABELS) as Array<keyof typeof ASSIGNMENT_MODE_LABELS>).map((mode) => (
+            <option key={mode} value={mode}>{ASSIGNMENT_MODE_LABELS[mode]}</option>
+          ))}
+        </select>
+      </label>
+      {value.mode === "selected" ? (
+        agents.length === 0 ? (
+          <p className="text-sm text-muted-foreground">This organization has no active agents.</p>
+        ) : (
+          <div className="max-h-56 space-y-1 overflow-auto rounded-lg border border-border p-2">
+            {agents.map((agent) => {
+              const isProtected = isAssignmentProtectedAgent(agent);
+              const id = `member-assign-agent-${agent.id}`;
+              return (
+                <label key={agent.id} htmlFor={id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+                  <Checkbox
+                    id={id}
+                    checked={selected.has(agent.id)}
+                    onCheckedChange={(checked) => toggleAgent(agent.id, checked === true)}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                  <Badge variant={isProtected ? "secondary" : "outline"}>
+                    {isProtected ? "Protected" : "Not protected"}
+                  </Badge>
+                </label>
+              );
+            })}
+          </div>
+        )
+      ) : null}
+      {value.mode === "selected" && value.agentIds.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No agents selected. This member will not be able to assign work to protected agents.
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function isEditableMemberStatus(status: CompanyMember["status"]): status is EditableMemberStatus {
