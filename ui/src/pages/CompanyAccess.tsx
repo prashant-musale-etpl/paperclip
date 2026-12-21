@@ -746,7 +746,7 @@ function MemberAssignmentEditor({
         <div className="text-sm font-medium">Assign work to protected agents</div>
         <p className="text-sm text-muted-foreground">
           Members other than viewers can assign work to any agent that is not protected. A protected agent only
-          takes work from members allowed here. Protect an agent from its Advanced tab.
+          takes work from members allowed here. Turn on protection in the agent’s Permissions tab.
         </p>
       </div>
       <label className="block space-y-2 text-sm">

@@ -98,3 +98,29 @@ export function isAssignmentProtectedAgent(agent: Pick<Agent, "permissions">): b
     || visibility?.mode === "private"
     || visibility?.hiddenFromDefaultDirectory === true;
 }
+
+/** Whether the agent's own assignment policy is set to protected. */
+export function hasProtectedAssignmentPolicy(agent: Pick<Agent, "permissions">): boolean {
+  const permissions = isRecord(agent.permissions) ? agent.permissions : null;
+  const policy = permissions && isRecord(permissions.authorizationPolicy) ? permissions.authorizationPolicy : null;
+  const assignmentPolicy = policy && isRecord(policy.assignmentPolicy) ? policy.assignmentPolicy : null;
+  return assignmentPolicy?.mode === "protected";
+}
+
+/**
+ * The agent's authorization policy with only `assignmentPolicy.mode` changed.
+ * The permissions endpoint replaces `authorizationPolicy` as a whole, so every
+ * other policy section (trust preset, review preset, boundary, visibility) is
+ * carried over unchanged.
+ */
+export function withAssignmentProtection(
+  permissions: Agent["permissions"] | null | undefined,
+  isProtected: boolean,
+): NonNullable<Agent["permissions"]["authorizationPolicy"]> {
+  const current = permissions && isRecord(permissions.authorizationPolicy) ? permissions.authorizationPolicy : {};
+  const assignmentPolicy = isRecord(current.assignmentPolicy) ? current.assignmentPolicy : {};
+  return {
+    ...current,
+    assignmentPolicy: { ...assignmentPolicy, mode: isProtected ? "protected" : "company_default" },
+  } as NonNullable<Agent["permissions"]["authorizationPolicy"]>;
+}

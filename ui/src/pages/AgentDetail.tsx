@@ -131,6 +131,11 @@ import {
   runRequestedProviderTrace,
 } from "../components/ProviderTraceStatusBadge";
 import { buildPermissionsForTrustPreset, getTrustPreset } from "../lib/trust-policy-ui";
+import {
+  hasProtectedAssignmentPolicy,
+  isAssignmentProtectedAgent,
+  withAssignmentProtection,
+} from "../lib/member-task-assignment";
 import { agentRouteRef } from "../lib/utils";
 import { syncAgentRouteAfterRename } from "./agent-detail/agent-route";
 import { InstructionsBundleSettings } from "./agent-detail/InstructionsBundleSettings";
@@ -1727,6 +1732,8 @@ export function ConfigurationTab({
   const canCreateAgents = Boolean(agent.permissions?.canCreateAgents);
   const canCreateSkills = agent.permissions?.canCreateSkills !== false;
   const canAssignTasks = Boolean(agent.access?.canAssignTasks);
+  const assignmentProtected = hasProtectedAssignmentPolicy(agent);
+  const assignmentProtectedByVisibility = !assignmentProtected && isAssignmentProtectedAgent(agent);
   const taskAssignSource = agent.access?.taskAssignSource ?? "none";
   const taskAssignLocked = agent.role === "ceo" || canCreateAgents;
   const taskAssignHint =
@@ -1847,6 +1854,29 @@ export function ConfigurationTab({
                 })
               }
               disabled={updatePermissions.isPending || taskAssignLocked}
+            />
+          </div>
+          <div className="flex min-h-11 items-center justify-between gap-4 px-(--agent-detail-module-inset) py-2 text-sm">
+            <div className="space-y-1">
+              <div>Only selected members can assign tasks</div>
+              <p className="text-xs text-muted-foreground">
+                {assignmentProtectedByVisibility
+                  ? "This agent is private, so it already takes work only from members allowed in Settings › Members."
+                  : "Protects this agent: only members allowed in Settings › Members can assign it work. Instance admins are not limited."}
+              </p>
+            </div>
+            <ToggleSwitch
+              aria-label="Only selected members can assign tasks"
+              checked={assignmentProtected}
+              onCheckedChange={() =>
+                updatePermissions.mutate({
+                  canCreateAgents,
+                  canCreateSkills,
+                  canAssignTasks,
+                  authorizationPolicy: withAssignmentProtection(agent.permissions, !assignmentProtected),
+                })
+              }
+              disabled={updatePermissions.isPending}
             />
           </div>
         </div>

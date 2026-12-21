@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   applyMemberAssignmentAccess,
+  hasProtectedAssignmentPolicy,
   isAssignmentProtectedAgent,
   readMemberAssignmentAccess,
   sameMemberAssignmentAccess,
+  withAssignmentProtection,
 } from "./member-task-assignment";
 
 const otherGrants = [
@@ -72,5 +74,29 @@ describe("isAssignmentProtectedAgent", () => {
     expect(isAssignmentProtectedAgent(agent({ agentVisibility: { mode: "private" } }))).toBe(true);
     expect(isAssignmentProtectedAgent(agent({ assignmentPolicy: { mode: "company_default" } }))).toBe(false);
     expect(isAssignmentProtectedAgent({ permissions: {} } as never)).toBe(false);
+  });
+});
+
+describe("withAssignmentProtection", () => {
+  it("changes only assignmentPolicy.mode and keeps the other policy sections", () => {
+    const permissions = {
+      canCreateAgents: false,
+      authorizationPolicy: {
+        trustPreset: "low_trust_review",
+        trustBoundary: { projectIds: ["p"] },
+        assignmentPolicy: { mode: "company_default", note: "kept" },
+      },
+    } as never;
+    expect(withAssignmentProtection(permissions, true)).toEqual({
+      trustPreset: "low_trust_review",
+      trustBoundary: { projectIds: ["p"] },
+      assignmentPolicy: { mode: "protected", note: "kept" },
+    });
+    expect(withAssignmentProtection({} as never, false)).toEqual({ assignmentPolicy: { mode: "company_default" } });
+  });
+
+  it("reports the policy toggle separately from private visibility", () => {
+    expect(hasProtectedAssignmentPolicy({ permissions: { authorizationPolicy: { assignmentPolicy: { mode: "protected" } } } } as never)).toBe(true);
+    expect(hasProtectedAssignmentPolicy({ permissions: { authorizationPolicy: { agentVisibility: { mode: "private" } } } } as never)).toBe(false);
   });
 });
