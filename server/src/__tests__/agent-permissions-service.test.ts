@@ -8,6 +8,7 @@ import {
   defaultAgentPermissions,
   normalizeAgentPermissions,
   permissionsImplyLowTrust,
+  withDefaultAssignmentProtection,
 } from "../lib/agent-permissions.js";
 
 describe("agent permissions service", () => {
@@ -112,5 +113,25 @@ describe("agent permissions service", () => {
       canCreateSkills: false,
       canAssignTasks: false,
     }).canCreateSkills).toBe(false);
+  });
+
+  it("creates new agents protected for task assignment", () => {
+    expect(normalizeAgentPermissions(undefined, { context: "create" }).authorizationPolicy)
+      .toEqual({ assignmentPolicy: { mode: "protected" } });
+    expect(
+      normalizeAgentPermissions(
+        { authorizationPolicy: { trustPreset: LOW_TRUST_REVIEW_PRESET } },
+        { context: "create" },
+      ).authorizationPolicy,
+    ).toEqual({ trustPreset: LOW_TRUST_REVIEW_PRESET, assignmentPolicy: { mode: "protected" } });
+  });
+
+  it("keeps an explicit assignment or visibility policy and never protects stored rows", () => {
+    const open = { authorizationPolicy: { assignmentPolicy: { mode: "company_default" } } };
+    expect(withDefaultAssignmentProtection(open)).toBe(open);
+    const privateAgent = { authorizationPolicy: { agentVisibility: { mode: "private" } } };
+    expect(withDefaultAssignmentProtection(privateAgent)).toBe(privateAgent);
+    expect(normalizeAgentPermissions({}).authorizationPolicy).toBeUndefined();
+    expect(normalizeAgentPermissions(undefined).authorizationPolicy).toBeUndefined();
   });
 });
