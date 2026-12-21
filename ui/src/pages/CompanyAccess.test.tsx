@@ -11,6 +11,7 @@ import { CompanyAccess, CompanyAccessLegacyRoute } from "./CompanyAccess";
 const listMembersMock = vi.hoisted(() => vi.fn());
 const listJoinRequestsMock = vi.hoisted(() => vi.fn());
 const updateMemberMock = vi.hoisted(() => vi.fn());
+const updateMemberAccessMock = vi.hoisted(() => vi.fn());
 const archiveMemberMock = vi.hoisted(() => vi.fn());
 const listAgentsMock = vi.hoisted(() => vi.fn());
 const listIssuesMock = vi.hoisted(() => vi.fn());
@@ -31,7 +32,8 @@ vi.mock("@/api/access", () => ({
     updateMember: (companyId: string, memberId: string, input: unknown) =>
       updateMemberMock(companyId, memberId, input),
     updateMemberPermissions: vi.fn(),
-    updateMemberAccess: vi.fn(),
+    updateMemberAccess: (companyId: string, memberId: string, input: unknown) =>
+      updateMemberAccessMock(companyId, memberId, input),
     archiveMember: (companyId: string, memberId: string, input: unknown) =>
       archiveMemberMock(companyId, memberId, input),
     approveJoinRequest: vi.fn(),
@@ -317,6 +319,91 @@ describe("CompanyAccess", () => {
     expect(updateMemberMock).toHaveBeenCalledWith("company-1", "member-1", {
       membershipRole: "owner",
       status: "active",
+    });
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("limits a member to selected protected agents and keeps their other grants", async () => {
+    listMembersMock.mockResolvedValue({
+      members: [
+        {
+          id: "member-2",
+          companyId: "company-1",
+          principalType: "user",
+          principalId: "user-2",
+          status: "active",
+          membershipRole: "operator",
+          createdAt: "2026-04-10T00:00:00.000Z",
+          updatedAt: "2026-04-10T00:00:00.000Z",
+          user: { id: "user-2", email: "board@paperclip.local", name: "Board User", image: null },
+          grants: [
+            { id: "g1", companyId: "company-1", principalType: "user", principalId: "user-2", permissionKey: "tools:use", scope: null, grantedByUserId: null, createdAt: "2026-04-10T00:00:00.000Z" },
+            { id: "g2", companyId: "company-1", principalType: "user", principalId: "user-2", permissionKey: "tasks:assign", scope: null, grantedByUserId: null, createdAt: "2026-04-10T00:00:00.000Z" },
+          ],
+        },
+      ],
+      access: { currentUserRole: "owner", canManageMembers: true, canInviteUsers: true, canApproveJoinRequests: false },
+    });
+    listAgentsMock.mockResolvedValue([
+      { id: "agent-1", name: "Release Engineer", role: "devops", status: "active",
+        permissions: { authorizationPolicy: { assignmentPolicy: { mode: "protected" } } } },
+      { id: "agent-2", name: "Codex Worker", role: "engineer", status: "active", permissions: {} },
+    ]);
+    updateMemberAccessMock.mockResolvedValue({});
+    const root = createRoot(container);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <CompanyAccess />
+        </QueryClientProvider>,
+      );
+    });
+    await flushReact();
+    await flushReact();
+
+    const editButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Edit");
+    await act(async () => {
+      editButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flushReact();
+
+    const modeSelect = document.body.querySelector<HTMLSelectElement>('select[aria-label="Protected agent access"]');
+    expect(modeSelect?.value).toBe("all");
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+      setValue.call(modeSelect, "selected");
+      modeSelect!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flushReact();
+
+    expect(document.body.textContent).toContain("Protected");
+    expect(document.body.textContent).toContain("Not protected");
+    const agentCheckbox = document.body.querySelector<HTMLButtonElement>("#member-assign-agent-agent-1");
+    expect(agentCheckbox).toBeTruthy();
+    await act(async () => {
+      agentCheckbox!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flushReact();
+
+    const saveButton = Array.from(document.body.querySelectorAll("button")).find((button) => button.textContent === "Save member");
+    await act(async () => {
+      saveButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flushReact();
+
+    expect(updateMemberMock).not.toHaveBeenCalled();
+    expect(updateMemberAccessMock).toHaveBeenCalledWith("company-1", "member-2", {
+      membershipRole: "operator",
+      status: "active",
+      grants: [
+        { permissionKey: "tools:use", scope: null },
+        { permissionKey: "tasks:assign", scope: { agentIds: ["agent-1"] } },
+      ],
     });
 
     await act(async () => {
