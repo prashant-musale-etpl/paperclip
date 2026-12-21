@@ -86,10 +86,10 @@ export function normalizeAgentPermissions(
   });
   const record = asRecord(permissions);
   if (!record) {
-    return defaults;
+    return options?.context === "create" ? withDefaultAssignmentProtection(defaults) : defaults;
   }
 
-  return {
+  const normalized: NormalizedAgentPermissions = {
     ...record,
     canCreateAgents:
       typeof record.canCreateAgents === "boolean"
@@ -99,5 +99,23 @@ export function normalizeAgentPermissions(
       typeof record.canCreateSkills === "boolean"
         ? record.canCreateSkills
         : defaults.canCreateSkills,
+  };
+  return options?.context === "create" ? withDefaultAssignmentProtection(normalized) : normalized;
+}
+
+/**
+ * New agents start protected: only members whose tasks:assign grant covers
+ * the agent can assign it work. An explicit assignmentPolicy or agentVisibility
+ * in the request is kept as given. Applied only on the "create" context, so
+ * existing agents are never changed retroactively.
+ */
+export function withDefaultAssignmentProtection<T extends Record<string, unknown>>(permissions: T): T {
+  const policy = asRecord(permissions.authorizationPolicy);
+  if (policy && (policy.assignmentPolicy !== undefined || policy.agentVisibility !== undefined)) {
+    return permissions;
+  }
+  return {
+    ...permissions,
+    authorizationPolicy: { ...(policy ?? {}), assignmentPolicy: { mode: "protected" } },
   };
 }

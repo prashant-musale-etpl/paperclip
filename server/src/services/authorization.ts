@@ -2571,6 +2571,10 @@ function createAuthorizationService(db: Db | DbTransaction, readSnapshot?: ReadA
       if (policyEffect.kind === "restricted") {
         const grantDecision = await decideWithTaskAssignmentGrants("agent", actorAgentId);
         if (grantDecision.allowed) return grantDecision;
+        // The CEO's assignment authority comes from its role, not a grant row,
+        // and its task-assign toggle is locked on, so protected agents must not
+        // cut it off from delegating.
+        if (actorAgent.role === "ceo" && trustResolution.kind === "standard") return decideVisibleIssueWrite();
         return denyRestrictedAssignmentPolicy(policyEffect);
       }
       if (trustResolution.kind === "standard") return decideVisibleIssueWrite();
