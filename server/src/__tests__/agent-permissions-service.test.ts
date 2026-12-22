@@ -9,6 +9,8 @@ import {
   normalizeAgentPermissions,
   permissionsImplyLowTrust,
   withDefaultAssignmentProtection,
+  assignmentProtectionFingerprint,
+  forceAssignmentProtection,
 } from "../lib/agent-permissions.js";
 
 describe("agent permissions service", () => {
@@ -133,5 +135,27 @@ describe("agent permissions service", () => {
     expect(withDefaultAssignmentProtection(privateAgent)).toBe(privateAgent);
     expect(normalizeAgentPermissions({}).authorizationPolicy).toBeUndefined();
     expect(normalizeAgentPermissions(undefined).authorizationPolicy).toBeUndefined();
+  });
+
+  it("fingerprints only the fields that decide who may assign work", () => {
+    const base = { canCreateAgents: true, authorizationPolicy: { assignmentPolicy: { mode: "protected" }, trustPreset: "standard" } };
+    const trustOnly = { canCreateAgents: false, authorizationPolicy: { assignmentPolicy: { mode: "protected" }, trustBoundary: { projectIds: ["p"] } } };
+    expect(assignmentProtectionFingerprint(trustOnly)).toBe(assignmentProtectionFingerprint(base));
+    const unprotected = { authorizationPolicy: { assignmentPolicy: { mode: "company_default" } } };
+    expect(assignmentProtectionFingerprint(unprotected)).not.toBe(assignmentProtectionFingerprint(base));
+    expect(assignmentProtectionFingerprint({ authorizationPolicy: {} })).not.toBe(assignmentProtectionFingerprint(base));
+    expect(assignmentProtectionFingerprint({ authorizationPolicy: { agentVisibility: { mode: "private" } } }))
+      .not.toBe(assignmentProtectionFingerprint({}));
+  });
+
+  it("forces new agents protected for actors who cannot manage protection", () => {
+    expect(forceAssignmentProtection(undefined)).toEqual({ authorizationPolicy: { assignmentPolicy: { mode: "protected" } } });
+    expect(forceAssignmentProtection({
+      canCreateAgents: false,
+      authorizationPolicy: { trustPreset: "standard", assignmentPolicy: { mode: "company_default" }, agentVisibility: { mode: "private" } },
+    })).toEqual({
+      canCreateAgents: false,
+      authorizationPolicy: { trustPreset: "standard", assignmentPolicy: { mode: "protected" }, agentVisibility: { mode: "private" } },
+    });
   });
 });
