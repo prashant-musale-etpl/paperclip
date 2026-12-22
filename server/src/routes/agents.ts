@@ -135,6 +135,7 @@ import {
   workspaceOperationService,
 } from "../services/index.js";
 import { badRequest, conflict, forbidden, HttpError, notFound, unprocessable } from "../errors.js";
+import { assignmentProtectionFingerprint, forceAssignmentProtection } from "../lib/agent-permissions.js";
 import { ONBOARDING_FIRST_TASK_SKILL_KEY, PAPERCLIP_CORE_SKILL_KEYS } from "../services/company-skills.js";
 import { createRunSecretRedactionRegistry } from "../services/run-secret-redaction.js";
 import { assertAuthenticated, assertBoard, assertCompanyAccess, assertInstanceAdmin, buildActorSecretContext, getAccessibleResource, getActorInfo, hasCompanyAccess } from "./authz.js";
@@ -1413,6 +1414,26 @@ export function agentRoutes(
       true,
       grantedByUserId,
     );
+  }
+
+  /**
+   * Whether the actor may change who can assign work to an agent (assignment
+   * protection and visibility). Limited to instance admins and organization
+   * owners and admins, so a member limited to some agents cannot lift the
+   * limit by switching protection off.
+   */
+  async function canManageAgentProtection(req: Request, companyId: string) {
+    if (req.actor.type !== "board") return false;
+    if (req.actor.source === "local_implicit" || req.actor.isInstanceAdmin === true) return true;
+    if (!req.actor.userId) return false;
+    const membership = await access.getMembership(companyId, "user", req.actor.userId);
+    return membership?.status === "active"
+      && (membership.membershipRole === "owner" || membership.membershipRole === "admin");
+  }
+
+  async function protectNewAgentUnlessManager(req: Request, companyId: string) {
+    if (await canManageAgentProtection(req, companyId)) return;
+    req.body.permissions = forceAssignmentProtection(req.body.permissions);
   }
 
   async function assertCanCreateAgentsForCompany(req: Request, companyId: string) {
@@ -4409,6 +4430,7 @@ export function agentRoutes(
   const handleAgentHire = async (req: Request, res: Response) => {
     const companyId = req.params.companyId as string;
     await assertCanCreateAgentsForCompany(req, companyId);
+    await protectNewAgentUnlessManager(req, companyId);
     const sourceIssueIds = parseSourceIssueIds(req.body);
     const {
       desiredSkills: requestedDesiredSkills,
@@ -4793,6 +4815,7 @@ export function agentRoutes(
   router.post("/companies/:companyId/agents", validate(createAgentSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     await assertCanCreateAgentsForCompany(req, companyId);
+    await protectNewAgentUnlessManager(req, companyId);
 
     const company = await db
       .select()
@@ -5011,6 +5034,16 @@ export function agentRoutes(
       }
     } else {
       await assertBoardCanManageAgentsForCompany(req, existing.companyId);
+    }
+
+    if (req.body.authorizationPolicy !== undefined) {
+      const next = { ...(existing.permissions ?? {}), authorizationPolicy: req.body.authorizationPolicy };
+      if (
+        assignmentProtectionFingerprint(next) !== assignmentProtectionFingerprint(existing.permissions)
+        && !(await canManageAgentProtection(req, existing.companyId))
+      ) {
+        throw forbidden("Only organization owners and admins can change who may assign work to this agent.");
+      }
     }
 
     const agent = await svc.updatePermissions(id, req.body);

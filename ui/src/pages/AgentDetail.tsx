@@ -1862,7 +1862,7 @@ export function ConfigurationTab({
               <p className="text-xs text-muted-foreground">
                 {assignmentProtectedByVisibility
                   ? "This agent is private, so it already takes work only from members allowed in Settings › Members."
-                  : "Protects this agent: only members allowed in Settings › Members can assign it work. Instance admins are not limited."}
+                  : "Protects this agent: only members allowed in Settings › Members can assign it work. Only owners and admins can change this; instance admins are not limited."}
               </p>
             </div>
             <ToggleSwitch

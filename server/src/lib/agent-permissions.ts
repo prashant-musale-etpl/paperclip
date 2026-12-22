@@ -119,3 +119,36 @@ export function withDefaultAssignmentProtection<T extends Record<string, unknown
     authorizationPolicy: { ...(policy ?? {}), assignmentPolicy: { mode: "protected" } },
   };
 }
+
+/**
+ * The parts of an agent's authorization policy that decide who may assign it
+ * work, as a comparable string. Only owners and admins may change these.
+ */
+export function assignmentProtectionFingerprint(permissions: unknown): string {
+  const policy = asRecord(asRecord(permissions)?.authorizationPolicy);
+  const assignmentPolicy = asRecord(policy?.assignmentPolicy);
+  const visibility = asRecord(policy?.agentVisibility);
+  const protectedAgent = asRecord(policy?.protectedAgent);
+  return JSON.stringify([
+    assignmentPolicy?.mode ?? null,
+    assignmentPolicy?.protectedAgentRequiresApproval ?? null,
+    visibility?.mode ?? null,
+    visibility?.hiddenFromDefaultDirectory ?? null,
+    protectedAgent?.blockAssignment ?? null,
+    protectedAgent?.requiresApproval ?? null,
+  ]);
+}
+
+/**
+ * Create-request permissions for an actor who may not manage protection: the
+ * new agent is always protected, whatever assignment mode the request asked for.
+ */
+export function forceAssignmentProtection(permissions: unknown): Record<string, unknown> {
+  const record = asRecord(permissions) ?? {};
+  const policy = asRecord(record.authorizationPolicy) ?? {};
+  const assignmentPolicy = asRecord(policy.assignmentPolicy) ?? {};
+  return {
+    ...record,
+    authorizationPolicy: { ...policy, assignmentPolicy: { ...assignmentPolicy, mode: "protected" } },
+  };
+}
