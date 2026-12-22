@@ -10,7 +10,7 @@ import { notifyInstructionCommit } from "./instruction-commit-notifications.js";
 import { notifyScheduledRetryCancellation } from "./scheduled-retry-cancellation-notifications.js";
 import { and, eq, or, sql } from "drizzle-orm";
 import { agents, agentApiKeys, agentRuntimeState, agentTaskSessions, agentWakeupRequests, activityLog,
-  budgetReservations, heartbeatRunEvents, heartbeatRuns, issueExecutionDecisions, issues, issueComments,
+  budgetReservations, costEvents, financeEvents, heartbeatRunEvents, heartbeatRuns, issueExecutionDecisions, issues, issueComments,
   caseHandoffs, principalPermissionGrants, type Db } from "@paperclipai/db";
 import { conflict } from "../errors.js";
 import { issueThreadInteractionService } from "./issue-thread-interactions.js";
@@ -20,12 +20,6 @@ export async function deleteAgentDependencies(tx: Db, companyId: string, id: str
   // Lifecycle callers use READ COMMITTED. Fence admissions before inspecting
   // holds, so the next statement sees any admission that committed while waiting.
   await tx.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, id))).for("update");
-  const [retainedHandoff] = await tx.select({ id: caseHandoffs.id }).from(caseHandoffs).where(and(
-    eq(caseHandoffs.companyId, companyId), or(eq(caseHandoffs.fromAgentId, id), eq(caseHandoffs.toAgentId, id)),
-  )).limit(1);
-  if (retainedHandoff) throw conflict("Saved case handoff history requires this agent record. Keep the agent terminated instead of permanently deleting it", {
-    code: "agent_case_history_retained",
-  });
   const [decisionHold] = await tx.select({ id: budgetReservations.id }).from(budgetReservations).where(and(
     eq(budgetReservations.companyId, companyId), eq(budgetReservations.agentId, id),
     eq(budgetReservations.state, "held"), sql`${budgetReservations.decisionInvocationId} is not null`,
@@ -47,6 +41,16 @@ export async function deleteAgentDependencies(tx: Db, companyId: string, id: str
   if (fastResponseHold) throw conflict("Wait for active fast responses or resolve their unknown charges in Costs before deleting this agent", {
     code: "agent_fast_response_accounting_pending",
   });
+  const agentRuns = sql`select ${heartbeatRuns.id} from ${heartbeatRuns} where ${heartbeatRuns.agentId} = ${id}`;
+  const [retainedCost] = await tx.select({ id: costEvents.id }).from(costEvents).where(and(
+    eq(costEvents.companyId, companyId), or(eq(costEvents.agentId, id), sql`${costEvents.heartbeatRunId} in (${agentRuns})`),
+  )).limit(1);
+  const [retainedFinance] = await tx.select({ id: financeEvents.id }).from(financeEvents).where(and(
+    eq(financeEvents.companyId, companyId), or(eq(financeEvents.agentId, id), sql`${financeEvents.heartbeatRunId} in (${agentRuns})`),
+  )).limit(1);
+  if (retainedCost || retainedFinance) throw conflict("Cost history requires this agent record. Keep the agent terminated instead of permanently deleting it", {
+    code: "agent_cost_history_retained",
+  });
   await notifyAttentionRetentionWork(tx, { companyId });
   await notifyExternalConversationSettlement(tx, { companyId });
   await issueThreadInteractionService(tx).cancelPendingForDeletedAddressee(companyId, id);
@@ -56,14 +60,28 @@ export async function deleteAgentDependencies(tx: Db, companyId: string, id: str
   await tx.update(agents).set({ reportsTo: null }).where(eq(agents.reportsTo, id));
   await tx
     .update(issues)
+    .set({
+      assigneeAgentId: null,
+      conversationAgentId: null,
+      conversationUserId: null,
+      conversationState: null,
+    })
+    .where(eq(issues.conversationAgentId, id));
+  await tx
+    .update(issues)
     .set({ assigneeAgentId: null, createdByAgentId: null })
     .where(or(eq(issues.assigneeAgentId, id), eq(issues.createdByAgentId, id)));
+  // Dormant case_handoffs rows have ON DELETE RESTRICT on from_agent_id / to_agent_id.
+  await tx.delete(caseHandoffs).where(and(
+    eq(caseHandoffs.companyId, companyId),
+    or(eq(caseHandoffs.fromAgentId, id), eq(caseHandoffs.toAgentId, id)),
+  ));
   await tx.delete(heartbeatRunEvents).where(eq(heartbeatRunEvents.agentId, id));
   await tx.delete(agentTaskSessions).where(eq(agentTaskSessions.agentId, id));
   await tx.delete(activityLog).where(
     or(
       eq(activityLog.agentId, id),
-      sql`${activityLog.runId} in (select ${heartbeatRuns.id} from ${heartbeatRuns} where ${heartbeatRuns.agentId} = ${id})`,
+      sql`${activityLog.runId} in (${agentRuns})`,
     ),
   );
   await tx.delete(issueExecutionDecisions).where(eq(issueExecutionDecisions.actorAgentId, id));

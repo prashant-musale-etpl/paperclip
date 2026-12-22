@@ -76,7 +76,7 @@ describe("ssh password authentication", () => {
   it("carries the password through the remote execution spec", () => {
     const spec = parseSshRemoteExecutionSpec({ ...BASE_SPEC, password: "secret" });
     expect(spec?.password).toBe("secret");
-    expect(parseSshRemoteExecutionSpec({ ...BASE_SPEC, password: "" })?.password).toBeNull();
-    expect(parseSshRemoteExecutionSpec(BASE_SPEC)?.password).toBeNull();
+    expect(parseSshRemoteExecutionSpec({ ...BASE_SPEC, password: "" })?.password).toBeUndefined();
+    expect(parseSshRemoteExecutionSpec(BASE_SPEC)?.password).toBeUndefined();
   });
 });

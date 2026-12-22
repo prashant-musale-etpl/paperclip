@@ -8,6 +8,7 @@ interface PaperclipLockupProps extends Omit<HTMLAttributes<HTMLSpanElement>, "ch
   title?: string;
 }
 
+
 /**
  * The product lockup — placeholder anchor mark plus the product wordmark.
  * Both follow `currentColor`, so the lockup tracks the active theme. Size it
@@ -30,6 +31,26 @@ export function PaperclipLockup({
     >
       <Anchor className="h-full w-auto shrink-0" aria-hidden="true" focusable="false" />
       <span aria-hidden="true">{title}</span>
+    </span>
+  );
+}
+
+/** The mark alone: the Shipyard anchor, sized by its className. */
+export function PaperclipMark({
+  decorative = false,
+  title = PRODUCT_NAME,
+  className,
+  ...rest
+}: PaperclipLockupProps) {
+  return (
+    <span
+      {...rest}
+      className={cn("inline-flex items-center justify-center", className)}
+      role={decorative ? undefined : "img"}
+      aria-hidden={decorative ? true : undefined}
+      aria-label={decorative ? undefined : title}
+    >
+      <Anchor className="h-full w-full" aria-hidden="true" focusable="false" />
     </span>
   );
 }

@@ -77,6 +77,12 @@ describe("useCoordinatorWorkspaceEnabled", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
+  it("uses Coordinator while a person's Classic choice is loading", async () => {
+    mocks.get.mockReturnValue(new Promise(() => {}));
+    await mount();
+    expect(current).toMatchObject({ userId: "a", enabled: true, loaded: false });
+  });
+
   it("defaults off in detached hosts without fetching", async () => {
     await mount(false);
     expect(current).toMatchObject({ enabled: false, loaded: true });
@@ -134,16 +140,45 @@ describe("useCoordinatorWorkspaceEnabled", () => {
   it("does not treat anonymous sessions as local board, even with an enabled cached local choice", async () => {
     mocks.session.mockResolvedValue(null);
     client.setQueryData(queryKeys.workspacePreferences.mine("local-board"), preference("local-board", true));
-    await mount(); expect(current).toMatchObject({ userId: null, enabled: false, loaded: true });
+    await mount(); expect(current).toMatchObject({ userId: null, enabled: true, loaded: true });
     expect(mocks.get).not.toHaveBeenCalled();
   });
-  it("recognizes an explicitly local-trusted instance and fails closed on a read error", async () => {
+  it("recognizes a local-trusted instance and keeps the standard workspace on a read error", async () => {
     mocks.session.mockResolvedValue(null);
     mocks.health.mockResolvedValue({ status: "ok", deploymentMode: "local_trusted" });
     mocks.get.mockResolvedValue(preference("local-board", true));
     await mount(); expect(current).toMatchObject({ userId: "local-board", enabled: true });
     mocks.get.mockRejectedValue(new Error("Unavailable"));
     await client.invalidateQueries({ queryKey: queryKeys.workspacePreferences.mine("local-board") }); await flush();
-    expect(current).toMatchObject({ enabled: false, loaded: true });
+    expect(current).toMatchObject({ enabled: true, loaded: true });
+  });
+  it("adopts boardBootstrap.workspacePreference without calling /workspace-preferences/me and ignores mismatched userIds", async () => {
+    mocks.session.mockResolvedValue({
+      user: { id: "a" },
+      boardBootstrap: {
+        userId: "a",
+        companies: [],
+        boardAccess: { userId: "a", isInstanceAdmin: false, companyIds: [] },
+        workspacePreference: preference("a", false),
+      },
+    });
+    await mount();
+    expect(current).toMatchObject({ userId: "a", enabled: false, loaded: true });
+    expect(mocks.get).not.toHaveBeenCalled();
+    expect(client.getQueryData(queryKeys.workspacePreferences.mine("a"))).toEqual(preference("a", false));
+
+    mocks.get.mockResolvedValue(preference("b", true));
+    client.setQueryData(queryKeys.auth.session, {
+      user: { id: "b" },
+      boardBootstrap: {
+        userId: "b",
+        companies: [],
+        boardAccess: { userId: "b", isInstanceAdmin: false, companyIds: [] },
+        workspacePreference: preference("wrong-user", false),
+      },
+    });
+    await flush();
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(current).toMatchObject({ userId: "b", enabled: true, loaded: true });
   });
 });
