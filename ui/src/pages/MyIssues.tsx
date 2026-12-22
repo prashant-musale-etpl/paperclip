@@ -9,10 +9,12 @@ import { StatusIcon } from "../components/StatusIcon";
 import { EntityRow } from "../components/EntityRow";
 import { EmptyState } from "../components/EmptyState";
 import { PageSkeleton } from "../components/PageSkeleton";
-import { QueryErrorState, useQueryView } from "../components/QueryView";
+import { QueryErrorState, isQueryViewSettled, useQueryView } from "../components/QueryView";
 import { formatDate } from "../lib/utils";
 import { ListTodo } from "lucide-react";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
+import { usePageContentReady } from "../hooks/usePageContentReady";
+import { taskStatusIconProps } from "@/lib/task-status-presentation";
 
 export function MyIssues() {
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
@@ -25,11 +27,14 @@ export function MyIssues() {
 
   const issuesQuery = useQuery({
     queryKey: queryKeys.issues.list(selectedCompanyId!),
-    queryFn: () => issuesApi.list(selectedCompanyId!),
+    queryFn: ({ signal }) => issuesApi.list(selectedCompanyId!, undefined, { signal }),
     enabled: !!selectedCompanyId,
+    staleTime: 30_000,
   });
   const { data: issues, isLoading } = issuesQuery;
   const issuesView = useQueryView(issuesQuery);
+  const pageReady = !selectedCompanyId || isQueryViewSettled(issuesView.kind);
+  usePageContentReady(pageReady, null, { enabled: Boolean(selectedCompanyId) });
 
   if (!selectedCompanyId) {
     return (
@@ -79,7 +84,7 @@ export function MyIssues() {
               title={issue.title}
               to={`/issues/${issue.identifier ?? issue.id}`}
               leading={
-                <StatusIcon status={issue.status} displayStatus={issue.displayStatus} externalConversationState={issue.externalConversationState} blockerAttention={issue.blockerAttention} />
+                <StatusIcon {...taskStatusIconProps(issue)} />
               }
               trailing={
                 <span className="text-xs text-muted-foreground">
