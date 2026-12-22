@@ -243,7 +243,8 @@ export function parseSshRemoteExecutionSpec(value: unknown): SshRemoteExecutionS
         ? parsed.remoteWorkspacePath.trim()
         : remoteCwd,
     privateKey: typeof parsed.privateKey === "string" && parsed.privateKey.length > 0 ? parsed.privateKey : null,
-    password: typeof parsed.password === "string" && parsed.password.length > 0 ? parsed.password : null,
+    // Only present for password login, so key-based configs keep their exact shape.
+    ...(typeof parsed.password === "string" && parsed.password.length > 0 ? { password: parsed.password } : {}),
     knownHosts: typeof parsed.knownHosts === "string" && parsed.knownHosts.length > 0 ? parsed.knownHosts : null,
     strictHostKeyChecking:
       typeof parsed.strictHostKeyChecking === "boolean" ? parsed.strictHostKeyChecking : true,

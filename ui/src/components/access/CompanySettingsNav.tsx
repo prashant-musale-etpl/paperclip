@@ -47,6 +47,7 @@ export type CompanySettingsTab =
   | "export"
   | "import"
   | "members"
+  | "roles"
   | "secrets"
   | "instance-profile"
   | "instance-environments"
