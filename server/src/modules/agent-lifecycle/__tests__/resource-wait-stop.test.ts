@@ -139,4 +139,51 @@ const support = external ? { supported: true } : await getEmbeddedPostgresTestSu
     expect(await canRetryStoppedRun(db, changed)).toBe(false);
     expect(await agentExecutionsHaveStopped(db, [agent.id])).toBe(false);
   });
+
+  async function suppressedRepair() {
+    const { agent, run } = await fixture("legacy_disposition_repair_suppressed", "settled");
+    // The dispatch gate runs after the runtime mode is resolved and leaves no stop receipt.
+    const [suppressed] = await db.update(heartbeatRuns).set({
+      runtimeModeResolvedAt: new Date("2000-01-01T00:00:00Z"), controllerLeaseExpiresAt: null,
+      sessionIdBefore: "earlier-session",
+      resultJson: { cancellation: { source: "unknown", expected: false, initiator: { type: "system" } } },
+    }).where(eq(heartbeatRuns.id, run.id)).returning();
+    return { agent, run: suppressed };
+  }
+
+  it("finishes a pause, then its resume, after a repair suppressed before dispatch", async () => {
+    const { agent } = await suppressedRepair();
+    const work = configureAgentLifecycle(db, {
+      requiredPluginIds: async () => [], runPlugin: async () => "complete",
+      runHost: createLifecycleDriver(db, {} as never).runHost,
+    });
+    try {
+      const lifecycle = createAgentLifecycle(db);
+      await lifecycle.pauseAgent(agent.id);
+      // The resume arrives while the pause is still stopping work.
+      await lifecycle.resumeAgent(agent.id);
+      await work.process(agent.id);
+      const [resumed] = await db.select().from(agents).where(eq(agents.id, agent.id));
+      expect(resumed).toMatchObject({ status: "idle", lifecycleState: "ready", lifecycleHolds: [] });
+    } finally { await work.stop(); }
+  });
+
+  it.each([
+    { errorCode: "cancelled" }, { processStartedAt: new Date("2000-01-01T00:00:00Z") },
+    { nativeSessionId: randomUUID() }, { sessionIdAfter: "provider-session" },
+    { controllerLeaseExpiresAt: new Date("2099-01-01T00:00:00Z") },
+  ])("keeps the hold when a suppressed repair has contradictory evidence: %j", async patch => {
+    const { agent, run } = await suppressedRepair();
+    expect(await agentExecutionsHaveStopped(db, [agent.id])).toBe(true);
+    await db.update(heartbeatRuns).set(patch).where(eq(heartbeatRuns.id, run.id));
+    expect(await agentExecutionsHaveStopped(db, [agent.id])).toBe(false);
+  });
+
+  it.each(["adapter.invoke", PROCESS_START_REQUESTED, "session.started"])(
+    "keeps the hold when a suppressed repair recorded %s", async eventType => {
+      const { agent, run } = await suppressedRepair();
+      await db.insert(heartbeatRunEvents).values({ companyId: run.companyId, agentId: agent.id, runId: run.id, seq: 1, eventType });
+      expect(await agentExecutionsHaveStopped(db, [agent.id])).toBe(false);
+    },
+  );
 });
